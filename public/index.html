@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="90Live: football scores, league tables, highlights and live streams in one clean place.">
+  <title>90Live | Football scores, tables and live</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container bar">
+      <a class="logo" href="#top" aria-label="90Live home">90<span>Live</span></a>
+
+      <nav aria-label="Main">
+        <a href="#news">News</a>
+        <a href="#scores">Scores</a>
+        <a href="#standings">Table</a>
+        <a href="#chat">Chat</a>
+        <a href="#highlights">Highlights</a>
+        <a href="#live">Live</a>
+      </nav>
+
+      <div id="account">
+        <span id="user-email" hidden></span>
+        <button id="open-auth" type="button">Log in</button>
+        <button id="logout" type="button" class="quiet" hidden>Log out</button>
+      </div>
+    </div>
+  </header>
+
+  <dialog id="auth-dialog">
+    <form id="auth-form">
+      <h3>Welcome to 90Live</h3>
+      <p class="dialog-sub">Free account. Follow teams and watch live streams.</p>
+      <label for="auth-email">Email</label>
+      <input id="auth-email" type="email" required autocomplete="email">
+      <label for="auth-password">Password (8 or more characters)</label>
+      <input id="auth-password" type="password" required minlength="8" autocomplete="current-password">
+      <p id="auth-error" class="error" role="alert" hidden></p>
+      <div class="row">
+        <button id="login-button" type="submit" class="primary">Log in</button>
+        <button id="signup-button" type="button">Sign up</button>
+        <button id="auth-cancel" type="button" class="quiet">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="news-dialog">
+    <form id="news-form">
+      <h3>Post football news</h3>
+      <p class="dialog-sub">Add a headline, some text and a poster image. Text or image is enough.</p>
+      <label for="news-title">Headline</label>
+      <input id="news-title" type="text" required maxlength="120">
+      <label for="news-text">Text (optional)</label>
+      <textarea id="news-text" rows="5" maxlength="5000"></textarea>
+      <label for="news-image">Poster image (JPG, PNG, WebP or GIF, max 3 MB)</label>
+      <input id="news-image" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
+      <img id="news-preview" class="news-preview" alt="Poster preview" hidden>
+      <p id="news-error" class="error" role="alert" hidden></p>
+      <div class="row">
+        <button id="news-submit" type="submit" class="primary">Post</button>
+        <button id="news-cancel" type="button" class="quiet">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="vibe-dialog">
+    <form id="vibe-form">
+      <h3>Today's vibe playlist</h3>
+      <p class="dialog-sub">Add today's songs and posters. Visitors see the new playlist the next time they open the site. Only upload music you made or have a licence for.</p>
+
+      <div id="vibe-admin-list" class="vibe-admin-list"></div>
+
+      <label for="vibe-title">Song title</label>
+      <input id="vibe-title" type="text" required maxlength="80">
+      <label for="vibe-artist-input">Artist (optional)</label>
+      <input id="vibe-artist-input" type="text" maxlength="80">
+      <label for="vibe-audio">Song file (MP3, M4A, OGG or WAV, max 10 MB)</label>
+      <input id="vibe-audio" type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/ogg,audio/wav,.mp3,.m4a,.ogg,.wav" required>
+      <label for="vibe-poster">Poster image (JPG, PNG or WebP, max 3 MB)</label>
+      <input id="vibe-poster" type="file" accept="image/jpeg,image/png,image/webp">
+      <p id="vibe-error" class="error" role="alert" hidden></p>
+      <div class="row">
+        <button id="vibe-add" type="submit" class="primary">Add song</button>
+        <button id="vibe-clear" type="button" class="quiet">Clear all</button>
+        <button id="vibe-close" type="button" class="quiet">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="lightbox" class="lightbox">
+    <img id="lightbox-image" alt="Poster">
+  </dialog>
+
+  <main class="container" id="top">
+    <!-- Hero: the video plays inside this box when you add one in data/media.json -->
+    <div id="hero" class="hero">
+      <video id="hero-video" muted loop autoplay playsinline preload="auto" hidden></video>
+      <div class="hero-shade"></div>
+      <div class="hero-content">
+        <p class="eyebrow">Football, simplified</p>
+        <h2>Every match. Every league. One place.</h2>
+        <p class="hero-sub">Live scores, league tables and highlights, free. Members also get live streams.</p>
+        <div class="hero-actions">
+          <button id="hero-signup" type="button" class="primary large">Sign up free</button>
+          <a class="button-link" href="#scores">View scores</a>
+        </div>
+        <p id="hero-title" class="hero-caption"></p>
+      </div>
+    </div>
+
+    <!-- Two front-page boxes: celebration shorts and the latest news or posts -->
+    <div class="feature-row">
+      <div class="vibe-col" id="vibe">
+        <!-- Today's vibe: tap the square to play. No play or next buttons on purpose. -->
+        <button id="vibe-card" class="vibe-card" type="button" data-state="idle" aria-label="Today's vibe. Tap to play." disabled>
+          <span id="vibe-art-a" class="vibe-art"></span>
+          <span id="vibe-art-b" class="vibe-art"></span>
+          <span class="vibe-shade"></span>
+          <span class="vibe-top">
+            <span class="vibe-label">Today's vibe!!</span>
+            <span class="vibe-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          </span>
+          <span class="vibe-bottom">
+            <span id="vibe-track" class="vibe-track"></span>
+            <span id="vibe-artist" class="vibe-artist"></span>
+            <span id="vibe-hint" class="vibe-hint">Loading...</span>
+          </span>
+        </button>
+        <p class="vibe-caption">A fresh playlist every day</p>
+        <button id="vibe-edit" type="button" class="quiet small" hidden>Edit today's playlist</button>
+      </div>
+
+      <div class="box shorts-box" id="shorts">
+        <div class="box-head">
+          <h2>Shorts</h2>
+          <p>Celebrations</p>
+        </div>
+        <div id="short-frame" class="short-frame"><p class="muted">Loading...</p></div>
+        <p id="short-title" class="short-title"></p>
+        <div id="short-controls" class="short-controls" hidden>
+          <button id="short-prev" type="button" class="quiet">Prev</button>
+          <span id="short-count" class="muted"></span>
+          <button id="short-next" type="button" class="quiet">Next</button>
+        </div>
+      </div>
+
+      <div class="box latest-box" id="latest">
+        <div class="box-head">
+          <h2>Latest news and posts</h2>
+          <a class="see-all" href="#news">See all</a>
+        </div>
+        <div id="latest-list"><p class="muted">Loading...</p></div>
+      </div>
+    </div>
+
+    <section id="news">
+      <div class="section-head">
+        <h2>News</h2>
+        <p>Latest football stories and posters</p>
+        <button id="post-news" type="button" class="primary" hidden>Post news</button>
+      </div>
+      <div id="news-list" class="news-grid"><p class="muted">Loading...</p></div>
+    </section>
+
+    <div class="toolbar">
+      <label for="competition">League</label>
+      <select id="competition"></select>
+    </div>
+    <p id="notice" class="notice" role="status" hidden></p>
+
+    <div class="split">
+      <section id="scores">
+        <div class="section-head">
+          <h2>Scores</h2>
+          <p>Recent results and upcoming matches</p>
+        </div>
+        <div id="reminders-box" class="reminders" hidden>
+          <div class="reminders-head">
+            <h3>My reminders</h3>
+            <button id="alerts-button" type="button" class="quiet small" hidden>Turn on alerts</button>
+          </div>
+          <div id="reminders-list"></div>
+        </div>
+        <div id="matches"><p class="muted">Loading...</p></div>
+      </section>
+
+      <section id="standings">
+        <div class="section-head">
+          <h2>Table</h2>
+          <p>Tap a team to follow it</p>
+        </div>
+        <div id="table"><p class="muted">Loading...</p></div>
+        <p class="hint">Log in to follow teams. Followed teams show a green dot.</p>
+      </section>
+    </div>
+
+    <section id="chat">
+      <div class="section-head">
+        <h2>Fan chat</h2>
+        <p>One room for every team</p>
+        <span id="chat-online" class="badge" hidden></span>
+      </div>
+
+      <div class="chat-box">
+        <div class="chat-top">
+          <label for="chat-team">Team room</label>
+          <select id="chat-team"></select>
+          <span id="chat-status" class="chat-status">Not connected yet</span>
+        </div>
+
+        <div id="chat-messages" class="chat-messages" aria-live="polite">
+          <p class="muted">Loading...</p>
+        </div>
+
+        <!-- Visitors who are not logged in -->
+        <div id="chat-login" class="chat-composer">
+          <p class="muted">Anyone can read. Log in to write in the chat.</p>
+          <button id="chat-login-button" type="button" class="primary">Log in or sign up</button>
+        </div>
+
+        <!-- Logged-in users who have not chosen a nickname yet -->
+        <form id="chat-nick-form" class="chat-composer" hidden>
+          <input id="chat-nick" type="text" maxlength="20" placeholder="Choose a nickname" aria-label="Nickname" required>
+          <button type="submit" class="primary">Save nickname</button>
+        </form>
+
+        <!-- Logged-in users with a nickname -->
+        <form id="chat-form" class="chat-composer" hidden>
+          <span id="chat-me" class="chat-me"></span>
+          <input id="chat-text" type="text" maxlength="300" placeholder="Say something..." aria-label="Message" autocomplete="off">
+          <button type="submit" class="primary">Send</button>
+        </form>
+
+        <p class="hint">Be kind. No links or spam. Messages disappear after 7 days.</p>
+      </div>
+    </section>
+
+    <section id="highlights">
+      <div class="section-head">
+        <h2>Highlights</h2>
+        <p>Official match videos</p>
+      </div>
+      <div id="highlight-list" class="grid"><p class="muted">Loading...</p></div>
+    </section>
+
+    <section id="live">
+      <div class="section-head">
+        <h2>Live</h2>
+        <span class="badge">Members only</span>
+      </div>
+      <div id="stream-list"><p class="muted">Loading...</p></div>
+      <video id="player" controls playsinline hidden></video>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <a class="logo" href="#top">90<span>Live</span></a>
+        <p>Scores, tables, highlights and live football.</p>
+      </div>
+      <p class="fine">Highlights and streams come only from official or permitted sources. © 2026 90Live</p>
+    </div>
+  </footer>
+
+  <div id="music-bar" class="music-bar" hidden>
+    <button id="music-toggle" type="button" class="primary" aria-label="Play or pause music">Play</button>
+    <span id="music-title" class="music-title"></span>
+    <button id="music-next" type="button" class="quiet" aria-label="Next track">Next</button>
+    <input id="music-volume" type="range" min="0" max="1" step="0.05" value="0.4" aria-label="Volume">
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+  <script src="app.js"></script>
+</body>
+</html>
