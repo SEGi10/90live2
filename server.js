@@ -28,6 +28,8 @@ function loadEnv() {
 loadEnv();
 
 const http = require("http");
+const crypto = require("crypto");
+const mailer = require("./mailer");
 const db = require("./db");
 const attachChat = require("./chat");
 
@@ -224,6 +226,7 @@ function detectImageType(buffer) {
 
 // ---------- The app ----------
 const app = express();
+app.set("trust proxy", 1);
 app.use(express.json());
 app.use(express.static(path.join(__dirname, "public")));
 
@@ -247,6 +250,26 @@ app.get("/api/health", (request, response) => {
 });
 
 // ----- Accounts -----
+
+  
+  function makeCode() {
+  return String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+}
+
+async function sendCodeEmail(email, code) {
+  if (!mailer.configured()) {
+    console.log("EMAIL NOT SET UP. Verification code for " + email + " is: " + code);
+    return true;
+  }
+  try {
+    await mailer.sendVerificationCode(email, code);
+    return true;
+  } catch (error) {
+    console.error("Could not send email:", error.message);
+    return false;
+  }
+}
+
 app.post(
   "/api/register",
   wrap(async (request, response) => {
@@ -258,14 +281,102 @@ app.post(
     const credentials = readCredentials(request, response);
     if (!credentials) return;
 
-    const user = await db.createUser(credentials.email, credentials.password);
-    if (!user) {
-      return response.status(409).json({ error: "That email is already registered." });
+    if (!mailer.configured() && process.env.NODE_ENV === "production") {
+      return response
+        .status(503)
+        .json({ error: "Email sending is not set up on this site yet. Please try again later." });
     }
 
-    const session = await db.createSession(user.id);
+    const code = makeCode();
+    const started = await db.startSignup(credentials.email, credentials.password, code);
+    if (started.status === "exists") {
+      return response.status(409).json({ error: "That email is already registered." });
+    }
+    if (started.status === "wait") {
+      return response.status(429).json({
+        error: "A code was just sent. Please wait " + started.seconds + " seconds and try again."
+      });
+    }
+
+    if (!(await sendCodeEmail(credentials.email, code))) {
+      await db.cancelSignup(credentials.email);
+      return response
+        .status(502)
+        .json({ error: "We could not send the email. Check the address and try again." });
+    }
+    response.json({ verify: true, email: credentials.email });
+  })
+);
+
+app.post(
+  "/api/verify",
+  wrap(async (request, response) => {
+    if (tooManyAttempts(request.ip)) {
+      return response.status(429).json({ error: "Too many tries. Please wait 15 minutes." });
+    }
+    recordAttempt(request.ip);
+
+    const email = cleanEmail(request.body && request.body.email);
+    const code = String((request.body && request.body.code) || "").trim();
+    if (!EMAIL_PATTERN.test(email) || !/^\d{6}$/.test(code)) {
+      return response.status(400).json({ error: "Please enter the 6 digit code." });
+    }
+
+    const result = await db.verifySignup(email, code);
+    if (result.status === "wrong") {
+      return response.status(400).json({ error: "Wrong code. " + result.left + " tries left." });
+    }
+    if (result.status === "locked") {
+      return response.status(429).json({ error: "Too many wrong codes. Please sign up again." });
+    }
+    if (result.status === "exists") {
+      return response.status(409).json({ error: "That email is already registered. Please log in." });
+    }
+    if (result.status !== "ok") {
+      return response.status(400).json({ error: "That code has expired. Please sign up again." });
+    }
+
+    const session = await db.createSession(result.user.id);
     setSessionCookie(response, session.token, session.maxAgeSeconds);
-    response.json({ user: publicUser(user) });
+    response.json({ user: publicUser(result.user) });
+  })
+);
+
+app.post(
+  "/api/resend",
+  wrap(async (request, response) => {
+    if (tooManyAttempts(request.ip)) {
+      return response.status(429).json({ error: "Too many tries. Please wait 15 minutes." });
+    }
+    recordAttempt(request.ip);
+
+    const email = cleanEmail(request.body && request.body.email);
+    if (!EMAIL_PATTERN.test(email)) {
+      return response.status(400).json({ error: "Please enter a valid email." });
+    }
+
+    const code = makeCode();
+    const result = await db.resendSignup(email, code);
+    if (result.status === "wait") {
+      return response
+        .status(429)
+        .json({ error: "Please wait " + result.seconds + " seconds before asking again." });
+    }
+    if (result.status === "limit") {
+      return response
+        .status(429)
+        .json({ error: "Too many codes were sent. Please sign up again later." });
+    }
+    if (result.status !== "ok") {
+      return response.status(400).json({ error: "That signup has expired. Please sign up again." });
+    }
+
+    if (!(await sendCodeEmail(email, code))) {
+      return response
+        .status(502)
+        .json({ error: "We could not send the email. Please try again in a minute." });
+    }
+    response.json({ ok: true });
   })
 );
 

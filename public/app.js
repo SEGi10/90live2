@@ -19,6 +19,14 @@ const authError = document.getElementById("auth-error");
 const signupButton = document.getElementById("signup-button");
 const authCancel = document.getElementById("auth-cancel");
 const heroSignup = document.getElementById("hero-signup");
+const verifyDialog = document.getElementById("verify-dialog");
+const verifyForm = document.getElementById("verify-form");
+const verifyEmailText = document.getElementById("verify-email");
+const verifyCode = document.getElementById("verify-code");
+const verifyError = document.getElementById("verify-error");
+const verifySubmit = document.getElementById("verify-submit");
+const verifyResend = document.getElementById("verify-resend");
+const verifyCancel = document.getElementById("verify-cancel");
 
 const newsBox = document.getElementById("news-list");
 const postNewsButton = document.getElementById("post-news");
@@ -175,20 +183,99 @@ async function submitAuth(kind) {
       email: authEmail.value,
       password: authPassword.value
     });
-    currentUser = result.user;
+
+    if (result.verify) {
+      authDialog.close();
+      openVerifyDialog(result.email);
+      return;
+    }
+
     authDialog.close();
-    updateAccountArea();
-    reconnectChat();
-    favorites = await getJson("/api/favorites");
-    await loadReminders();
-    loadLeague();
-    loadStreams();
-    loadNews();
+    await finishLogin(result.user);
   } catch (error) {
     authError.textContent = error.message;
     authError.hidden = false;
   }
 }
+
+async function finishLogin(user) {
+  currentUser = user;
+  updateAccountArea();
+  reconnectChat();
+  favorites = await getJson("/api/favorites");
+  await loadReminders();
+  loadLeague();
+  loadStreams();
+  loadNews();
+}
+
+let verifyEmail = "";
+let resendTimer = null;
+
+function showVerifyError(text) {
+  verifyError.textContent = text;
+  verifyError.hidden = false;
+}
+
+function startResendCountdown(seconds) {
+  clearInterval(resendTimer);
+  let left = seconds;
+  verifyResend.disabled = true;
+  verifyResend.textContent = "Send a new code (" + left + ")";
+  resendTimer = setInterval(() => {
+    left -= 1;
+    if (left <= 0) {
+      clearInterval(resendTimer);
+      verifyResend.disabled = false;
+      verifyResend.textContent = "Send a new code";
+    } else {
+      verifyResend.textContent = "Send a new code (" + left + ")";
+    }
+  }, 1000);
+}
+
+function openVerifyDialog(email) {
+  verifyEmail = email;
+  verifyEmailText.textContent = email;
+  verifyError.hidden = true;
+  verifyForm.reset();
+  startResendCountdown(60);
+  verifyDialog.showModal();
+  verifyCode.focus();
+}
+
+
+verifyForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  verifyError.hidden = true;
+  verifySubmit.disabled = true;
+
+  try {
+    const result = await postJson("/api/verify", { email: verifyEmail, code: verifyCode.value });
+    verifyDialog.close();
+    clearInterval(resendTimer);
+    await finishLogin(result.user);
+  } catch (error) {
+    showVerifyError(error.message);
+  } finally {
+    verifySubmit.disabled = false;
+  }
+});
+
+verifyResend.addEventListener("click", async () => {
+  verifyError.hidden = true;
+  try {
+    await postJson("/api/resend", { email: verifyEmail });
+    startResendCountdown(60);
+  } catch (error) {
+    showVerifyError(error.message);
+  }
+});
+
+verifyCancel.addEventListener("click", () => {
+  clearInterval(resendTimer);
+  verifyDialog.close();
+});
 
 async function logout() {
   try {

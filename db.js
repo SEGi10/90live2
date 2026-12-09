@@ -7,7 +7,7 @@
 
 const { MongoClient, ObjectId, Binary } = require("mongodb");
 const crypto = require("crypto");
-
+let pendingSignups;
 let users;
 let sessions;
 let favorites;
@@ -34,6 +34,8 @@ async function connect(uri) {
   audioFiles = database.collection("audio");
   vibeTracks = database.collection("vibe_tracks");
 
+    pendingSignups = database.collection("pending_signups");
+
   // Indexes: they make searches fast and stop duplicates
   await users.createIndex({ email: 1 }, { unique: true });
   await sessions.createIndex({ tokenHash: 1 }, { unique: true });
@@ -51,6 +53,10 @@ async function connect(uri) {
   await chatMessages.createIndex({ createdAt: 1 }, { expireAfterSeconds: 7 * 24 * 60 * 60 });
 
   await vibeTracks.createIndex({ createdAt: 1 });
+
+    // Signups waiting for their email code. MongoDB removes them after they expire.
+  await pendingSignups.createIndex({ email: 1 }, { unique: true });
+  await pendingSignups.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 }
 
 // Turns text into a MongoDB id, or null if the text is not a valid id
@@ -106,6 +112,120 @@ async function verifyUser(email, password) {
   }
   if (!checkPassword(password, user.passwordHash)) return null;
   return { id: user._id, email: user.email, nickname: user.nickname || null };
+}
+
+// ---------- Email verification ----------
+const CODE_MINUTES = 10;
+const RESEND_SECONDS = 60;
+const MAX_CODE_TRIES = 5;
+const MAX_SENDS = 5;
+
+function makeCodeRecord(code) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  return { codeSalt: salt, codeHash: sha256(salt + code) };
+}
+
+function codeMatches(code, record) {
+  const test = Buffer.from(sha256(record.codeSalt + code), "hex");
+  const real = Buffer.from(record.codeHash, "hex");
+  return test.length === real.length && crypto.timingSafeEqual(test, real);
+}
+
+function secondsLeft(lastSentAt, now) {
+  return Math.ceil((RESEND_SECONDS * 1000 - (now - lastSentAt)) / 1000);
+}
+
+async function startSignup(email, password, code) {
+  if (await users.findOne({ email })) return { status: "exists" };
+
+  const now = Date.now();
+  const existing = await pendingSignups.findOne({ email });
+  if (existing && now - existing.lastSentAt < RESEND_SECONDS * 1000) {
+    return { status: "wait", seconds: secondsLeft(existing.lastSentAt, now) };
+  }
+
+  await pendingSignups.updateOne(
+    { email },
+    {
+      $set: {
+        email,
+        passwordHash: hashPassword(password),
+        ...makeCodeRecord(code),
+        attempts: 0,
+        sends: 1,
+        lastSentAt: now,
+        expiresAt: new Date(now + CODE_MINUTES * 60 * 1000),
+        createdAt: new Date(now)
+      }
+    },
+    { upsert: true }
+  );
+  return { status: "ok" };
+}
+
+async function resendSignup(email, code) {
+  const now = Date.now();
+  const pending = await pendingSignups.findOne({ email });
+  if (!pending || pending.expiresAt.getTime() < now) return { status: "expired" };
+  if (now - pending.lastSentAt < RESEND_SECONDS * 1000) {
+    return { status: "wait", seconds: secondsLeft(pending.lastSentAt, now) };
+  }
+  if (pending.sends >= MAX_SENDS) return { status: "limit" };
+
+  await pendingSignups.updateOne(
+    { email },
+    {
+      $set: {
+        ...makeCodeRecord(code),
+        attempts: 0,
+        lastSentAt: now,
+        expiresAt: new Date(now + CODE_MINUTES * 60 * 1000)
+      },
+      $inc: { sends: 1 }
+    }
+  );
+  return { status: "ok" };
+}
+
+async function verifySignup(email, code) {
+  const pending = await pendingSignups.findOne({ email });
+  if (!pending || pending.expiresAt.getTime() < Date.now()) return { status: "expired" };
+
+  if (pending.attempts >= MAX_CODE_TRIES) {
+    await pendingSignups.deleteOne({ email });
+    return { status: "locked" };
+  }
+
+  if (!codeMatches(code, pending)) {
+    const attempts = pending.attempts + 1;
+    if (attempts >= MAX_CODE_TRIES) {
+      await pendingSignups.deleteOne({ email });
+      return { status: "locked" };
+    }
+    await pendingSignups.updateOne({ email }, { $set: { attempts } });
+    return { status: "wrong", left: MAX_CODE_TRIES - attempts };
+  }
+
+  try {
+    const result = await users.insertOne({
+      email,
+      passwordHash: pending.passwordHash,
+      emailVerified: true,
+      createdAt: new Date()
+    });
+    await pendingSignups.deleteOne({ email });
+    return { status: "ok", user: { id: result.insertedId, email, nickname: null } };
+  } catch (error) {
+    if (error && error.code === 11000) {
+      await pendingSignups.deleteOne({ email });
+      return { status: "exists" };
+    }
+    throw error;
+  }
+}
+
+async function cancelSignup(email) {
+  await pendingSignups.deleteOne({ email });
 }
 
 // Saves the user's chat nickname. Returns false if someone already uses it.
@@ -387,6 +507,10 @@ async function clearVibe() {
 
 module.exports = {
   connect,
+    startSignup,
+  resendSignup,
+  verifySignup,
+  cancelSignup,
   saveAudio,
   getAudio,
   audioExists,
